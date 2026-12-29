@@ -30,14 +30,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'tgl_berangkat' => $_POST['tgl_berangkat'] ?? '',
         'tgl_pulang'    => $_POST['tgl_pulang'] ?? '',
     ];
+    // nota_lama berasal dari browser, jadi hanya diterima kalau memang nota milik pengajuan ini
+    // atau baru diunggah di sesi ini. Setiap nota hanya boleh dipakai satu item (DR-04).
+    $nota_sah = $_SESSION['nota_baru'] ?? [];
+    if ($claim) {
+        $st = $pdo->prepare('SELECT nota FROM claim_items WHERE claim_id = ? AND nota IS NOT NULL');
+        $st->execute([$claim['id']]);
+        $nota_sah = array_merge($nota_sah, $st->fetchAll(PDO::FETCH_COLUMN));
+    }
     $items = [];
     foreach (($_POST['items'] ?? []) as $idx => $it) {
+        $nota_lama = $it['nota_lama'] ?? '';
+        $pos = $nota_lama === '' ? false : array_search($nota_lama, $nota_sah, true);
+        if ($pos === false) $nota_lama = '';
+        else unset($nota_sah[$pos]);
         $items[$idx] = [
             'kategori'   => array_key_exists($it['kategori'] ?? '', KATEGORI) ? $it['kategori'] : 'lain',
             'keterangan' => trim($it['keterangan'] ?? ''),
             'tanggal'    => $it['tanggal'] ?? '',
             'nominal'    => (float)preg_replace('/[^0-9]/', '', $it['nominal'] ?? '0'),
-            'nota'       => $it['nota_lama'] ?? '',
+            'nota'       => $nota_lama,
         ];
     }
     $ok_tgl = fn($d) => (bool)DateTime::createFromFormat('Y-m-d', $d);
@@ -62,7 +74,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = "Item $no: tanggal nota (" . tgl($it['tanggal']) . ") di luar tanggal dinas.";
         [$path, $err] = simpan_upload(file_dari_array('nota', $idx), 'nota', EKSTENSI_NOTA, 'nota');
         if ($err) $errors[] = "Item $no: $err";
-        if ($path) $it['nota'] = $path;
+        if ($path) {
+            $it['nota'] = $path;
+            $_SESSION['nota_baru'][] = $path; // tetap dikenali kalau form dikirim ulang karena ada isian yang salah
+        }
         if (!$it['nota'] && !$err) $errors[] = "Item $no belum ada notanya. Unggah foto atau PDF nota supaya Finance bisa memeriksa.";
     }
     unset($it);
@@ -89,6 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach ($items as $it) $ins->execute([$claim_id, $it['kategori'], $it['keterangan'], $it['tanggal'], $it['nominal'], $it['nota']]);
             catat_riwayat($pdo, $claim_id, $u['id'], $aksi);
             $pdo->commit();
+            $_SESSION['nota_baru'] = array_values(array_diff($_SESSION['nota_baru'] ?? [], array_column($items, 'nota')));
         } catch (Throwable $ex) {
             $pdo->rollBack();
             throw $ex;
