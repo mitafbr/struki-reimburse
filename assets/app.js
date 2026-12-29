@@ -411,13 +411,23 @@
   const tampilNota = li => {
     if (!vBody || !li) return;
     $$('.line').forEach(x => x.classList.toggle('sel', x === li));
-    const src = li.dataset.nota;
+    const src = /^uploads\/nota\/[\w.]+$/.test(li.dataset.nota) ? li.dataset.nota : '';
     vLabel.textContent = 'Nota · ' + li.dataset.label;
     vZoom.hidden = !src || /\.pdf$/i.test(src);
     vZoom.dataset.src = src;
     if (!src) vBody.innerHTML = '<div class="viewer-empty"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 3h7l5 5v13H7zM14 3v5h5"/></svg>Item data contoh ini belum punya file nota. Pengajuan baru selalu punya nota.</div>';
-    else if (/\.pdf$/i.test(src)) vBody.innerHTML = `<object data="${src}" type="application/pdf"><div class="viewer-empty">Nota berupa PDF.<br><a class="btn soft sm" href="${src}" target="_blank" rel="noopener">Buka PDF di tab baru</a></div></object>`;
-    else vBody.innerHTML = `<img src="${src}" alt="Nota" data-zoom="${src}">`;
+    else if (/\.pdf$/i.test(src)) {
+      // alamat nota dipasang sebagai atribut, bukan disisipkan ke HTML, supaya tidak bisa membawa skrip
+      vBody.innerHTML = '<object type="application/pdf"><div class="viewer-empty">Nota berupa PDF.<br><a class="btn soft sm" target="_blank" rel="noopener">Buka PDF di tab baru</a></div></object>';
+      $('a', vBody).setAttribute('href', src);
+      $('object', vBody).setAttribute('data', src);
+    } else {
+      const img = new Image();
+      img.alt = 'Nota';
+      img.dataset.zoom = src;
+      img.src = src;
+      vBody.replaceChildren(img);
+    }
   };
   $$('.line').forEach(li => {
     li.addEventListener('click', e => { if (!e.target.closest('.chk')) tampilNota(li); });
@@ -466,7 +476,10 @@
     lb.className = 'lightbox';
     lb.setAttribute('role', 'dialog');
     lb.setAttribute('aria-label', 'Nota diperbesar, klik untuk menutup');
-    lb.innerHTML = `<img src="${src}" alt="Nota diperbesar">`;
+    const img = new Image();
+    img.alt = 'Nota diperbesar';
+    img.src = src;
+    lb.appendChild(img);
     lb.addEventListener('click', () => lb.remove());
     document.body.appendChild(lb);
   }
